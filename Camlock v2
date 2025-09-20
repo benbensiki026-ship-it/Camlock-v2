@@ -1,0 +1,172 @@
+-- Roblox Lua script for Synapse X: Mobile-friendly camlock with GUI and Circle POV
+-- Toggles camlock with a GUI button
+-- Includes a circular POV GUI to show where the raycast originates
+-- If looking at a player through the circle POV (raycast hits), locks camera to their head
+-- If not looking at a player through the circle POV, locks to a random player when toggled
+-- Camera smoothly follows the target's head while locked
+-- Designed for mobile devices, compatible with Synapse X
+
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+local UserInputService = game:GetService("UserInputService")
+local TweenService = game:GetService("TweenService")
+local player = Players.LocalPlayer
+local camera = workspace.CurrentCamera
+
+local target = nil
+local locked = false
+local connection = nil
+
+-- Create mobile-friendly GUI
+local gui = Instance.new("ScreenGui")
+gui.Name = "CamlockGui"
+gui.ResetOnSpawn = false
+gui.Parent = player:WaitForChild("PlayerGui")
+
+-- Create POV circle GUI
+local povFrame = Instance.new("Frame")
+povFrame.Size = UDim2.new(0, 50, 0, 50) -- Circle size
+povFrame.Position = UDim2.new(0.5, -25, 0.5, -25) -- Center of screen
+povFrame.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
+povFrame.BackgroundTransparency = 0.8 -- Semi-transparent
+povFrame.BorderSizePixel = 0
+povFrame.Parent = gui
+
+local povCorner = Instance.new("UICorner")
+povCorner.CornerRadius = UDim.new(1, 0) -- Makes it a circle
+povCorner.Parent = povFrame
+
+-- Create toggle button
+local frame = Instance.new("Frame")
+frame.Size = UDim2.new(0, 120, 0, 60)
+frame.Position = UDim2.new(0.5, -60, 0.95, -30) -- Bottom center
+frame.BackgroundColor3 = Color3.fromRGB(40, 40, 40)
+frame.BorderSizePixel = 2
+frame.BorderColor3 = Color3.fromRGB(255, 0, 0)
+frame.Parent = gui
+
+local corner = Instance.new("UICorner")
+corner.CornerRadius = UDim.new(0, 8)
+corner.Parent = frame
+
+local button = Instance.new("TextButton")
+button.Size = UDim2.new(1, 0, 1, 0)
+button.Text = "Camlock: OFF"
+button.TextColor3 = Color3.fromRGB(255, 255, 255)
+button.TextScaled = true
+button.BackgroundColor3 = Color3.fromRGB(60, 60, 60)
+button.BorderSizePixel = 0
+button.Font = Enum.Font.GothamBold
+button.Parent = frame
+
+local buttonCorner = Instance.new("UICorner")
+buttonCorner.CornerRadius = UDim.new(0, 8)
+buttonCorner.Parent = button
+
+-- Function to get the player under the POV circle
+local function getPlayerFromPOV()
+    local povCenter = povFrame.AbsolutePosition + povFrame.AbsoluteSize / 2
+    local unitRay = camera:ScreenPointToRay(povCenter.X, povCenter.Y)
+    
+    local raycastParams = RaycastParams.new()
+    raycastParams.FilterType = Enum.RaycastFilterType.Blacklist
+    raycastParams.FilterDescendantsInstances = {player.Character}
+    raycastParams.IgnoreWater = true
+    
+    local raycastResult = workspace:Raycast(unitRay.Origin, unitRay.Direction * 1000, raycastParams)
+    
+    if raycastResult then
+        local hitPart = raycastResult.Instance
+        local hitCharacter = hitPart:FindFirstAncestorOfClass("Model")
+        if hitCharacter and Players:GetPlayerFromCharacter(hitCharacter) and hitCharacter ~= player.Character then
+            return Players:GetPlayerFromCharacter(hitCharacter)
+        end
+    end
+    return nil
+end
+
+-- Function to get a random other player
+local function getRandomPlayer()
+    local otherPlayers = {}
+    for _, p in pairs(Players:GetPlayers()) do
+        if p ~= player and p.Character and p.Character:FindFirstChild("HumanoidRootPart") then
+            table.insert(otherPlayers, p)
+        end
+    end
+    if #otherPlayers > 0 then
+        return otherPlayers[math.random(1, #otherPlayers)]
+    end
+    return nil
+end
+
+-- Function to start camlock
+local function startCamlock()
+    if locked then return end
+    locked = true
+    button.Text = "Camlock: ON"
+    button.BackgroundColor3 = Color3.fromRGB(0, 255, 0)
+    
+    -- Determine target: looked-at player through POV or random
+    local lookedAt = getPlayerFromPOV()
+    target = lookedAt or getRandomPlayer()
+    
+    if not target then
+        locked = false
+        button.Text = "Camlock: OFF"
+        button.BackgroundColor3 = Color3.fromRGB(60, 60, 60)
+        return
+    end
+    
+    -- Update camera loop
+    connection = RunService.Heartbeat:Connect(function()
+        if not locked or not target or not target.Character or not target.Character:FindFirstChild("Head") then
+            stopCamlock()
+            return
+        end
+        
+        local targetHead = target.Character.Head
+        local targetCFrame = targetHead.CFrame
+        local currentCFrame = camera.CFrame
+        
+        -- Smooth camera interpolation to target
+        local lookDirection = (targetCFrame.Position - currentCFrame.Position).Unit
+        local newCFrame = CFrame.lookAt(currentCFrame.Position, targetCFrame.Position)
+        
+        camera.CFrame = currentCFrame:Lerp(newCFrame, 0.1) -- Smoothness factor
+    end)
+end
+
+-- Function to stop camlock
+local function stopCamlock()
+    if connection then
+        connection:Disconnect()
+        connection = nil
+    end
+    locked = false
+    target = nil
+    button.Text = "Camlock: OFF"
+    button.BackgroundColor3 = Color3.fromRGB(60, 60, 60)
+end
+
+-- Button toggle
+button.MouseButton1Click:Connect(function()
+    if locked then
+        stopCamlock()
+    else
+        startCamlock()
+    end
+end)
+
+-- Handle target leaving
+Players.PlayerRemoving:Connect(function(leavingPlayer)
+    if target == leavingPlayer then
+        stopCamlock()
+    end
+end)
+
+-- Clean up on character respawn
+player.CharacterRemoving:Connect(function()
+    stopCamlock()
+end)
+
+print("Synapse X Camlock GUI with POV Circle loaded! Tap the button to toggle.")
